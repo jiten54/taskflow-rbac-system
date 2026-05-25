@@ -80,7 +80,9 @@ Database & Security:
 
 Deployment:
 
-* Railway
+Deployment:
+- Vercel
+- Railway
 
 ✨ What Makes This Project Special?
 Instead of building a basic CRUD application, this project focuses on real-world collaboration challenges — team coordination, workflow visibility, task accountability, and secure access management. It demonstrates practical software engineering skills, scalable architecture design, and production-ready development practices.
