@@ -1,0 +1,6 @@
+{
+  "name": "Team Task Manager",
+  "description": "Full-stack project and team task manager featuring role-based access control, analytics workloads dashboards, and collaborative objective portfolios.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,181 @@
+{
+  "entities": {
+    "user_profile": {
+      "title": "User Profile",
+      "description": "A user's public profile information stored upon registration / first login.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "The unique user ID from Firebase Auth."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User's verified email address."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "The displayed name of the user."
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional profile picture URL."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["Admin", "Member"],
+          "description": "Overall application-wide default role."
+        }
+      },
+      "required": ["uid", "email", "displayName"]
+    },
+    "project": {
+      "title": "Project",
+      "description": "A project managed by teams containing tasks and collaborators.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique project identifier."
+        },
+        "name": {
+          "type": "string",
+          "description": "The title or name of the project."
+        },
+        "description": {
+          "type": "string",
+          "description": "The detailed explanation of the project."
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the project creator/administrator."
+        },
+        "ownerEmail": {
+          "type": "string",
+          "description": "Email of the project creator/administrator."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Project creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Project last updated timestamp."
+        }
+      },
+      "required": ["id", "name", "ownerId", "ownerEmail", "createdAt", "updatedAt"]
+    },
+    "project_member": {
+      "title": "Project Member",
+      "description": "An association connecting a user to a project with role-based access control.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "User's ID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User's email."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User's display name."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["Admin", "Member"],
+          "description": "Role within the specific project: Admin (can edit tasks/add members) or Member (can edit task status)."
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when user was added to the project."
+        }
+      },
+      "required": ["uid", "email", "role", "addedAt"]
+    },
+    "task": {
+      "title": "Task",
+      "description": "A specific team assignment with deadline, assignee, and status tracking.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Task identifier."
+        },
+        "projectId": {
+          "type": "string",
+          "description": "Project identifier this task belongs to."
+        },
+        "title": {
+          "type": "string",
+          "description": "Task title."
+        },
+        "description": {
+          "type": "string",
+          "description": "Detailed task instructions."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Todo", "In Progress", "Review", "Completed"],
+          "description": "Current workflow stage of the task."
+        },
+        "assigneeId": {
+          "type": "string",
+          "description": "UID of the assigned team member (null if unassigned)."
+        },
+        "assigneeEmail": {
+          "type": "string",
+          "description": "Email of the assigned team member."
+        },
+        "assigneeName": {
+          "type": "string",
+          "description": "Display name of the assigned team member."
+        },
+        "dueDate": {
+          "type": "string",
+          "format": "date",
+          "description": "Optional task deadline constraint."
+        },
+        "creatorId": {
+          "type": "string",
+          "description": "Creator user identifier."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Task creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Task update timestamp."
+        }
+      },
+      "required": ["id", "projectId", "title", "status", "creatorId", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "user_profile",
+      "description": "Stores user profiles."
+    },
+    "/projects/{projectId}": {
+      "schema": "project",
+      "description": "Stores projects metadata."
+    },
+    "/projects/{projectId}/members/{memberId}": {
+      "schema": "project_member",
+      "description": "Stores direct members of a project with specific roles."
+    },
+    "/projects/{projectId}/tasks/{taskId}": {
+      "schema": "task",
+      "description": "Stores tasks of a project."
+    }
+  }
+}

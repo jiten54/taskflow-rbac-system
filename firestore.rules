@@ -1,0 +1,192 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Rule 1)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper Functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && (request.auth.token.email_verified == true);
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Relation Helpers: Get parent Project
+    function getProject(projectId) {
+      return get(/databases/$(database)/documents/projects/$(projectId)).data;
+    }
+
+    // Check if user is a member of the project via project's memberIds array (efficiency check)
+    function isProjectMember(projectId, uid) {
+      return uid in getProject(projectId).memberIds || getProject(projectId).ownerId == uid;
+    }
+
+    // Check if user has administrative rights in the project
+    function isProjectAdmin(projectId, uid) {
+      // Owner is always Admin
+      return getProject(projectId).ownerId == uid || 
+        (exists(/databases/$(database)/documents/projects/$(projectId)/members/$(uid)) && 
+         get(/databases/$(database)/documents/projects/$(projectId)/members/$(uid)).data.role == "Admin");
+    }
+
+    // Validation Blueprint for User profile (Strict types, bounds, identity lock)
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'photoURL']) &&
+             data.keys().size() == 4 &&
+             data.uid is string && data.uid.size() <= 128 &&
+             data.email is string && data.email.size() <= 200 &&
+             data.displayName is string && data.displayName.size() <= 100 &&
+             data.photoURL is string && data.photoURL.size() <= 1024 &&
+             data.uid == request.auth.uid;
+    }
+
+    // Validation Blueprint for Project (Strict types, sizes, arrays bounded)
+    function isValidProject(data) {
+      return data.keys().hasAll(['id', 'name', 'description', 'ownerId', 'ownerEmail', 'memberIds', 'createdAt', 'updatedAt']) &&
+             data.keys().size() == 8 &&
+             data.id is string && data.id.size() <= 128 &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.description is string && data.description.size() <= 2000 &&
+             data.ownerId is string && data.ownerId == request.auth.uid &&
+             data.ownerEmail is string && data.ownerEmail.size() <= 200 &&
+             data.memberIds is list && data.memberIds.size() <= 20 &&
+             data.memberIds[0] is string; // Temporal is checked on operations
+    }
+
+    // Validation Blueprint for Project Member
+    function isValidMember(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'addedAt']) &&
+             data.keys().size() == 5 &&
+             data.uid is string && data.uid.size() <= 128 &&
+             data.email is string && data.email.size() <= 200 &&
+             data.displayName is string && data.displayName.size() <= 100 &&
+             (data.role == "Admin" || data.role == "Member") &&
+             data.addedAt is timestamp;
+    }
+
+    // Validation Blueprint for Task
+    function isValidTask(data) {
+      return data.keys().hasAll(['id', 'projectId', 'title', 'description', 'status', 'assigneeId', 'assigneeEmail', 'assigneeName', 'dueDate', 'creatorId', 'createdAt', 'updatedAt']) &&
+             data.keys().size() == 12 &&
+             data.id is string && data.id.size() <= 128 &&
+             data.projectId is string && data.projectId.size() <= 128 &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
+             data.description is string && data.description.size() <= 5000 &&
+             (data.status == "Todo" || data.status == "In Progress" || data.status == "Review" || data.status == "Completed") &&
+             (data.assigneeId == null || (data.assigneeId is string && data.assigneeId.size() <= 128)) &&
+             (data.assigneeEmail == null || (data.assigneeEmail is string && data.assigneeEmail.size() <= 200)) &&
+             (data.assigneeName == null || (data.assigneeName is string && data.assigneeName.size() <= 100)) &&
+             (data.dueDate == null || (data.dueDate is string && data.dueDate.size() <= 20)) &&
+             data.creatorId is string && data.creatorId.size() <= 128 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+
+    // ---------------- COLLECTIONS ----------------
+
+    // 1. Users Profiles
+    match /users/{userId} {
+      allow get: if isEmailVerified();
+      // Ensure users query securely: must search specifically
+      allow list: if isEmailVerified() && (resource.data.email == request.auth.token.email || resource.data.uid == request.auth.uid);
+      allow create: if isEmailVerified() && isValidId(userId) && userId == request.auth.uid && isValidUser(incoming());
+      allow update: if isEmailVerified() && userId == request.auth.uid && isValidUser(incoming()) && incoming().uid == existing().uid;
+      allow delete: if false; // Profiles are permanent
+    }
+
+    // 2. Projects Metadata
+    match /projects/{projectId} {
+      allow get: if isEmailVerified() && isValidId(projectId) && (existing().ownerId == request.auth.uid || request.auth.uid in existing().memberIds);
+      allow list: if isEmailVerified() && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberIds);
+      
+      allow create: if isEmailVerified() && isValidId(projectId) && isValidProject(incoming()) && 
+                    incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      
+      allow update: if isEmailVerified() && isValidId(projectId) && 
+                    existing().ownerId == request.auth.uid && // Only original owner can change project settings or members array directly
+                    incoming().ownerId == existing().ownerId &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedAt == request.time &&
+                    isValidProject(incoming());
+                    
+      allow delete: if isEmailVerified() && isValidId(projectId) && existing().ownerId == request.auth.uid;
+    }
+
+    // 3. Project Members Subcollection
+    match /projects/{projectId}/members/{memberId} {
+      allow get: if isEmailVerified() && isProjectMember(projectId, request.auth.uid);
+      allow list: if isEmailVerified() && isProjectMember(projectId, request.auth.uid);
+      
+      // Admin of the project can management team members
+      allow create: if isEmailVerified() && isValidId(projectId) && isValidId(memberId) && 
+                    isProjectAdmin(projectId, request.auth.uid) && 
+                    isValidMember(incoming()) && 
+                    incoming().addedAt == request.time;
+                    
+      allow update: if isEmailVerified() && isValidId(projectId) && isValidId(memberId) &&
+                    isProjectAdmin(projectId, request.auth.uid) &&
+                    isValidMember(incoming()) &&
+                    incoming().addedAt == existing().addedAt &&
+                    incoming().uid == existing().uid &&
+                    incoming().email == existing().email;
+                    
+      allow delete: if isEmailVerified() && isValidId(projectId) && isValidId(memberId) &&
+                    (isProjectAdmin(projectId, request.auth.uid) || (memberId == request.auth.uid)) && // Admin can remove or member can leave
+                    memberId != getProject(projectId).ownerId; // Cannot remove the owner!
+    }
+
+    // 4. Project Tasks Subcollection
+    match /projects/{projectId}/tasks/{taskId} {
+      allow get: if isEmailVerified() && isProjectMember(projectId, request.auth.uid);
+      allow list: if isEmailVerified() && isProjectMember(projectId, request.auth.uid);
+      
+      // Create tasks (Project Admin / Owner only)
+      allow create: if isEmailVerified() && isValidId(projectId) && isValidId(taskId) &&
+                    isProjectAdmin(projectId, request.auth.uid) &&
+                    isValidTask(incoming()) &&
+                    incoming().projectId == projectId &&
+                    incoming().creatorId == request.auth.uid &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time;
+
+      // Update tasks (Two-tier identity logic)
+      allow update: if isEmailVerified() && isValidId(projectId) && isValidId(taskId) &&
+                    isProjectMember(projectId, request.auth.uid) &&
+                    isValidTask(incoming()) &&
+                    incoming().projectId == existing().projectId &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().creatorId == existing().creatorId &&
+                    incoming().updatedAt == request.time && (
+                      // Tier 1: Project Admin or task creator can update any task fields
+                      (isProjectAdmin(projectId, request.auth.uid) || existing().creatorId == request.auth.uid)
+                      ||
+                      // Tier 2: Regular Project Member can ONLY update the task status
+                      (
+                        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                      )
+                    );
+
+      // Delete tasks (Project Admin / Owner or Task Creator only)
+      allow delete: if isEmailVerified() && isValidId(projectId) && isValidId(taskId) &&
+                    (isProjectAdmin(projectId, request.auth.uid) || existing().creatorId == request.auth.uid);
+    }
+  }
+}
